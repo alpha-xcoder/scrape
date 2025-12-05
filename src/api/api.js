@@ -4,12 +4,95 @@
 // Dummy CSV data storage
 let dummyCSVData = null
 
-// Dummy prompt versions storage
-let dummyPrompts = [
+// Dummy prompt groups storage - each prompt has multiple versions
+let dummyPromptGroups = [
   {
     id: 1,
-    version: 1,
-    prompt: 'Enter your search prompt here...',
+    promptText: 'Search for products in electronics category',
+    versions: [
+      {
+        id: 1,
+        version: 1,
+        prompt: 'Search for products in electronics category',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 2,
+        version: 2,
+        prompt: 'Find all electronic products with price below $500',
+        createdAt: new Date().toISOString(),
+      }
+    ],
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 2,
+    promptText: 'Find users with admin role',
+    versions: [
+      {
+        id: 3,
+        version: 1,
+        prompt: 'Find users with admin role',
+        createdAt: new Date().toISOString(),
+      }
+    ],
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 3,
+    promptText: 'Get all active orders from last month',
+    versions: [
+      {
+        id: 4,
+        version: 1,
+        prompt: 'Get all active orders from last month',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 5,
+        version: 2,
+        prompt: 'Retrieve all active orders from the previous month with status pending',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 6,
+        version: 3,
+        prompt: 'Show all active orders from last month with total amount greater than $100',
+        createdAt: new Date().toISOString(),
+      }
+    ],
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 4,
+    promptText: 'List all customers from New York',
+    versions: [
+      {
+        id: 7,
+        version: 1,
+        prompt: 'List all customers from New York',
+        createdAt: new Date().toISOString(),
+      }
+    ],
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 5,
+    promptText: 'Search inventory items with low stock',
+    versions: [
+      {
+        id: 8,
+        version: 1,
+        prompt: 'Search inventory items with low stock',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 9,
+        version: 2,
+        prompt: 'Find all inventory items where stock is less than 10 units',
+        createdAt: new Date().toISOString(),
+      }
+    ],
     createdAt: new Date().toISOString(),
   }
 ]
@@ -94,37 +177,86 @@ export const csvAPI = {
 
 // Prompt API
 export const promptAPI = {
-  // Get current prompt
-  getCurrentPrompt: async () => {
-    await delay(200)
-    const latest = dummyPrompts[dummyPrompts.length - 1]
-    return latest
-  },
-
-  // Get all prompt versions
-  getAllPrompts: async () => {
+  // Get all prompt groups
+  getAllPromptGroups: async () => {
     await delay(300)
-    return dummyPrompts
+    return dummyPromptGroups.map(group => ({
+      id: group.id,
+      promptText: group.promptText,
+      versionCount: group.versions.length,
+      latestVersion: group.versions[group.versions.length - 1],
+      createdAt: group.createdAt,
+    }))
   },
 
-  // Update prompt (creates new version)
-  updatePrompt: async (newPrompt) => {
+  // Get prompt group by ID
+  getPromptGroup: async (groupId) => {
+    await delay(200)
+    return dummyPromptGroups.find(g => g.id === groupId) || null
+  },
+
+  // Get current/latest version of a prompt group
+  getCurrentPrompt: async (groupId) => {
+    await delay(200)
+    const group = dummyPromptGroups.find(g => g.id === groupId)
+    if (!group) return null
+    return group.versions[group.versions.length - 1]
+  },
+
+  // Get all versions of a prompt group
+  getPromptVersions: async (groupId) => {
+    await delay(200)
+    const group = dummyPromptGroups.find(g => g.id === groupId)
+    return group ? group.versions : []
+  },
+
+  // Create new prompt group
+  createPromptGroup: async (promptText) => {
     await delay(400)
-    const latest = dummyPrompts[dummyPrompts.length - 1]
+    const maxId = dummyPromptGroups.length > 0 
+      ? Math.max(...dummyPromptGroups.map(g => g.id))
+      : 0
+    const newGroup = {
+      id: maxId + 1,
+      promptText: promptText,
+      versions: [
+        {
+          id: 1,
+          version: 1,
+          prompt: promptText,
+          createdAt: new Date().toISOString(),
+        }
+      ],
+      createdAt: new Date().toISOString(),
+    }
+    dummyPromptGroups.push(newGroup)
+    return newGroup
+  },
+
+  // Update prompt (creates new version for existing group)
+  updatePrompt: async (groupId, newPrompt) => {
+    await delay(400)
+    const group = dummyPromptGroups.find(g => g.id === groupId)
+    if (!group) return null
+    
+    const latestVersion = group.versions[group.versions.length - 1]
     const newVersion = {
-      id: latest.id + 1,
-      version: latest.version + 1,
+      id: latestVersion.id + 1,
+      version: latestVersion.version + 1,
       prompt: newPrompt,
       createdAt: new Date().toISOString(),
     }
-    dummyPrompts.push(newVersion)
+    group.versions.push(newVersion)
+    group.promptText = newPrompt // Update group text to latest
     return newVersion
   },
 
   // Get prompt by version
-  getPromptByVersion: async (version) => {
+  getPromptByVersion: async (groupId, version) => {
     await delay(200)
-    return dummyPrompts.find(p => p.version === version) || null
+    const group = dummyPromptGroups.find(g => g.id === groupId)
+    if (!group) return null
+    return group.versions.find(v => v.version === version) || null
   },
 }
 

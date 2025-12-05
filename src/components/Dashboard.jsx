@@ -7,11 +7,15 @@ import { csvAPI, promptAPI } from '../api/api'
 function Dashboard() {
   const navigate = useNavigate()
   const [csvData, setCsvData] = useState(null)
-  const [promptVersion, setPromptVersion] = useState(1)
-  const [prompt, setPrompt] = useState('Enter your search prompt here...')
+  const [promptGroups, setPromptGroups] = useState([])
+  const [selectedGroupId, setSelectedGroupId] = useState(null)
+  const [selectedPrompt, setSelectedPrompt] = useState(null)
+  const [promptVersions, setPromptVersions] = useState([])
+  const [currentVersion, setCurrentVersion] = useState(null)
   const [isEditing, setIsEditing] = useState(false)
-  const [editPrompt, setEditPrompt] = useState(prompt)
+  const [editPrompt, setEditPrompt] = useState('')
   const [saving, setSaving] = useState(false)
+  const [showPromptList, setShowPromptList] = useState(false)
 
   const handleLogout = () => {
     localStorage.removeItem('isAuthenticated')
@@ -23,22 +27,44 @@ function Dashboard() {
     csvAPI.getCSVData().then(data => {
       if (data) setCsvData(data)
     })
-    promptAPI.getCurrentPrompt().then(currentPrompt => {
-      if (currentPrompt) {
-        setPrompt(currentPrompt.prompt)
-        setPromptVersion(currentPrompt.version)
-        setEditPrompt(currentPrompt.prompt)
+    promptAPI.getAllPromptGroups().then(groups => {
+      setPromptGroups(groups)
+      if (groups.length > 0) {
+        const firstGroup = groups[0]
+        setSelectedGroupId(firstGroup.id)
+        loadPromptGroup(firstGroup.id)
       }
     })
   }, [])
+
+  const loadPromptGroup = async (groupId) => {
+    const group = await promptAPI.getPromptGroup(groupId)
+    if (group) {
+      setPromptVersions(group.versions)
+      const current = group.versions[group.versions.length - 1]
+      setCurrentVersion(current)
+      setSelectedPrompt(current)
+      setEditPrompt(current.prompt)
+    }
+  }
+
+  useEffect(() => {
+    if (selectedGroupId) {
+      loadPromptGroup(selectedGroupId)
+    }
+  }, [selectedGroupId])
 
   const handleChangePrompt = async () => {
     if (isEditing) {
       setSaving(true)
       try {
-        const updated = await promptAPI.updatePrompt(editPrompt)
-        setPrompt(updated.prompt)
-        setPromptVersion(updated.version)
+        const updated = await promptAPI.updatePrompt(selectedGroupId, editPrompt)
+        if (updated) {
+          await loadPromptGroup(selectedGroupId)
+          // Refresh prompt groups list
+          const groups = await promptAPI.getAllPromptGroups()
+          setPromptGroups(groups)
+        }
         setIsEditing(false)
       } catch (error) {
         alert('Failed to update prompt')
@@ -46,15 +72,19 @@ function Dashboard() {
         setSaving(false)
       }
     } else {
-      setEditPrompt(prompt)
+      setEditPrompt(selectedPrompt?.prompt || '')
       setIsEditing(true)
     }
   }
 
+
   const handleViewData = () => {
-    localStorage.setItem('currentPrompt', prompt)
-    localStorage.setItem('currentPromptVersion', promptVersion.toString())
-    navigate('/data')
+    if (selectedPrompt) {
+      localStorage.setItem('currentPrompt', selectedPrompt.prompt)
+      localStorage.setItem('currentPromptVersion', selectedPrompt.version.toString())
+      localStorage.setItem('currentPromptGroupId', selectedGroupId.toString())
+      navigate('/data')
+    }
   }
 
   return (
@@ -144,7 +174,7 @@ function Dashboard() {
               <CSVDownload csvData={csvData} />
             </div>
 
-            {/* Current Version Section */}
+            {/* Prompt Count Section */}
             <div className="bg-gray-800/30 backdrop-blur-xl rounded-2xl p-8 shadow-lg animate-slide-in-up animate-delay-200 hover:bg-gray-800/40 transition-all duration-300">
               <div className="flex items-center space-x-3 mb-6">
                 <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
@@ -153,34 +183,89 @@ function Dashboard() {
                   </svg>
                 </div>
                 <div className="flex-1">
-                  <h2 className="text-xl font-bold text-white tracking-tight">Current Version</h2>
-                  <p className="text-xs text-gray-400 mt-0.5">Active prompt version</p>
+                  <h2 className="text-xl font-bold text-white tracking-tight">Prompts</h2>
+                  <p className="text-xs text-gray-400 mt-0.5">Total prompt groups</p>
                 </div>
               </div>
-              <div className="text-center">
-                <div className="bg-purple-500/15 rounded-xl p-6 mb-4">
-                  <span className="text-xs font-semibold text-purple-300 uppercase tracking-wider block mb-2">Version</span>
-                  <p className="text-4xl font-bold text-white">v{promptVersion}</p>
+              <div 
+                className="text-center cursor-pointer"
+                onClick={() => setShowPromptList(!showPromptList)}
+              >
+                <div className="bg-purple-500/15 rounded-xl p-6 mb-4 hover:bg-purple-500/20 transition-all duration-200">
+                  <span className="text-xs font-semibold text-purple-300 uppercase tracking-wider block mb-2">Total Prompts</span>
+                  <p className="text-4xl font-bold text-white">{promptGroups.length}</p>
                 </div>
                 <div className="bg-gray-700/30 rounded-lg px-3 py-2 inline-block">
-                  <span className="text-xs text-purple-300 font-semibold">Active</span>
+                  <span className="text-xs text-purple-300 font-semibold flex items-center justify-center space-x-1">
+                    <span>Click to {showPromptList ? 'hide' : 'view'} prompts</span>
+                    <svg className={`w-4 h-4 transition-transform duration-200 ${showPromptList ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Prompt Section with Buttons on Right */}
-          <div className="bg-gray-800/30 backdrop-blur-xl rounded-2xl p-8 shadow-lg animate-slide-in-up animate-delay-300">
-            <div className="flex items-center gap-8">
-              {/* Prompt Content - Left Side */}
-              <div className="flex-1">
-                <div className="flex items-center space-x-2 mb-4">
-                  <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
-                  </svg>
-                  <span className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Prompt Content</span>
-                </div>
-                {isEditing ? (
+          {/* Prompt List - Shown when clicked */}
+          {showPromptList && (
+            <div className="bg-gray-800/30 backdrop-blur-xl rounded-2xl p-8 shadow-lg mb-10 animate-slide-in-up">
+              <div className="flex items-center space-x-2 mb-6">
+                <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                </svg>
+                <span className="text-lg font-semibold text-white">All Prompts ({promptGroups.length})</span>
+              </div>
+              
+              {/* Prompt List */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {promptGroups.map((group) => (
+                  <div
+                    key={group.id}
+                    onClick={() => {
+                      setSelectedGroupId(group.id)
+                      setShowPromptList(false)
+                    }}
+                    className={`p-4 rounded-xl cursor-pointer transition-all duration-200 ${
+                      selectedGroupId === group.id
+                        ? 'bg-purple-500/20 border-2 border-purple-500/50'
+                        : 'bg-gray-700/30 hover:bg-gray-700/40'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <div className="flex-1">
+                        <p className="text-white font-medium text-sm mb-2 line-clamp-2">{group.promptText}</p>
+                        <div className="flex items-center space-x-2">
+                          <span className="text-xs text-gray-400">Versions:</span>
+                          <span className="text-xs font-bold text-purple-300">{group.versionCount}</span>
+                        </div>
+                      </div>
+                      {selectedGroupId === group.id && (
+                        <div className="bg-purple-500/30 px-2 py-1 rounded-lg ml-2">
+                          <span className="text-xs text-purple-300 font-semibold">Active</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Selected Prompt Content Section - Only shows when editing */}
+          {selectedPrompt && isEditing && (
+            <div className="bg-gray-800/30 backdrop-blur-xl rounded-2xl p-8 shadow-lg animate-slide-in-up animate-delay-300">
+              <div className="flex items-start gap-8">
+                {/* Left Side - Prompt Content */}
+                <div className="flex-1">
+                  <div className="flex items-center space-x-2 mb-4">
+                    <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <span className="text-sm font-semibold text-gray-400 uppercase tracking-wider">
+                      Current Version: v{selectedPrompt.version}
+                    </span>
+                  </div>
                   <textarea
                     value={editPrompt}
                     onChange={(e) => setEditPrompt(e.target.value)}
@@ -188,67 +273,97 @@ function Dashboard() {
                     rows="6"
                     placeholder="Enter your prompt..."
                   />
-                ) : (
-                  <p className="text-gray-100 bg-gray-700/40 p-5 rounded-xl min-h-[150px] leading-relaxed font-medium text-base">
-                    {prompt}
-                  </p>
-                )}
-              </div>
+                </div>
 
-              {/* Buttons - Right Side */}
-              <div className="flex flex-col space-y-3 w-48">
-                <button
-                  onClick={handleChangePrompt}
-                  disabled={saving}
-                  className={`w-full font-semibold py-4 px-6 rounded-xl transition-all duration-200 shadow-lg ${
-                    saving 
-                      ? 'bg-gray-700/30 text-gray-500 cursor-not-allowed'
-                      : isEditing
-                      ? 'bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white hover:scale-105 hover:shadow-xl active:scale-95'
-                      : 'bg-gray-700/40 hover:bg-gray-700/60 text-white hover:scale-105 hover:shadow-xl active:scale-95'
-                  }`}
-                >
-                  <div className="flex items-center justify-center space-x-2">
-                    {saving ? (
-                      <>
-                        <svg className="animate-spin h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                        <span>Saving...</span>
-                      </>
-                    ) : isEditing ? (
-                      <>
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                        </svg>
-                        <span>Save</span>
-                      </>
-                    ) : (
-                      <>
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                        </svg>
-                        <span>Edit</span>
-                      </>
-                    )}
+                {/* Right Side - Buttons */}
+                <div className="flex flex-col space-y-3 w-48">
+                  <button
+                    onClick={handleChangePrompt}
+                    disabled={saving}
+                    className={`w-full font-semibold py-4 px-6 rounded-xl transition-all duration-200 shadow-lg ${
+                      saving
+                        ? 'bg-gray-700/30 text-gray-500 cursor-not-allowed'
+                        : 'bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white hover:scale-105 hover:shadow-xl active:scale-95'
+                    }`}
+                  >
+                    <div className="flex items-center justify-center space-x-2">
+                      {saving ? (
+                        <>
+                          <svg className="animate-spin h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                          </svg>
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                          </svg>
+                          <span>Save</span>
+                        </>
+                      )}
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsEditing(false)
+                      setEditPrompt(selectedPrompt.prompt)
+                    }}
+                    className="w-full bg-gray-700/40 hover:bg-gray-700/60 text-white font-semibold py-4 px-6 rounded-xl transition-all duration-200 hover:scale-105 hover:shadow-xl active:scale-95 shadow-lg"
+                  >
+                    <div className="flex items-center justify-center space-x-2">
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                      <span>Cancel</span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Action Buttons Section - Shows when prompt is selected but not editing */}
+          {selectedPrompt && !isEditing && (
+            <div className="bg-gray-800/30 backdrop-blur-xl rounded-2xl p-8 shadow-lg animate-slide-in-up animate-delay-300">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-4">
+                  <div className="bg-purple-500/15 rounded-xl p-4">
+                    <span className="text-xs font-semibold text-purple-300 uppercase tracking-wider block mb-1">Version</span>
+                    <p className="text-2xl font-bold text-white">v{selectedPrompt.version}</p>
                   </div>
-                </button>
-                <button
-                  onClick={handleViewData}
-                  className="w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-semibold py-4 px-6 rounded-xl transition-all duration-200 hover:scale-105 hover:shadow-xl active:scale-95 shadow-lg"
-                >
-                  <div className="flex items-center justify-center space-x-2">
+                  <div>
+                    <span className="text-xs text-gray-400 block mb-1">Selected Prompt</span>
+                    <p className="text-sm font-medium text-white">Click Edit to view content</p>
+                  </div>
+                </div>
+                <div className="flex items-center space-x-3">
+                  <button
+                    onClick={handleChangePrompt}
+                    disabled={saving || !selectedPrompt}
+                    className="bg-gray-700/40 hover:bg-gray-700/60 text-white font-semibold py-4 px-6 rounded-xl transition-all duration-200 hover:scale-105 hover:shadow-xl active:scale-95 shadow-lg flex items-center space-x-2"
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    onClick={handleViewData}
+                    disabled={!selectedPrompt}
+                    className="bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-semibold py-4 px-6 rounded-xl transition-all duration-200 hover:scale-105 hover:shadow-xl active:scale-95 shadow-lg flex items-center space-x-2"
+                  >
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                     </svg>
                     <span>View Data</span>
-                  </div>
-                </button>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </main>
       </div>
     </div>
